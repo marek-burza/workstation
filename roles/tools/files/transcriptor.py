@@ -3,7 +3,6 @@
 # requires-python = ">=3.12"
 # dependencies = [
 #     "accelerate",
-#     "dbus-fast",
 #     "librosa",
 #     "numpy",
 #     "pytest",
@@ -13,29 +12,22 @@
 #     "typer",
 # ]
 # ///
-# Records a live transcript of the microphone and/or speaker audio to a text file, and
-# refreshes a screenshot file at an interval.
+# Records a live transcript of the microphone and/or speaker audio to a text file.
 
-import asyncio
 import collections
 import dataclasses
 import enum
 import logging
 import queue
-import shutil
 import subprocess  # nosec B404
 import threading
-import urllib.parse
-import uuid
 import warnings
 from pathlib import Path
-from typing import Annotated, Any, cast
+from typing import Annotated
 
 import numpy as np
 import torch
 import typer
-from dbus_fast import Message, MessageType, Variant
-from dbus_fast.aio import MessageBus
 from silero_vad import load_silero_vad  # type: ignore[import-untyped]
 from transformers import CohereAsrForConditionalGeneration, CohereAsrProcessor
 from transformers.utils import logging as transformers_logging
@@ -54,8 +46,6 @@ class Source(str, enum.Enum):
     MICROPHONE = "microphone"
     SPEAKER = "speaker"
     AUDIO = "audio"
-    SCREEN = "screen"
-    ALL = "all"
 
 
 class Language(str, enum.Enum):
@@ -493,103 +483,6 @@ def speech_segments(audio: np.ndarray, vad: VadAccumulator) -> list[np.ndarray]:
     return segments
 
 
-def checked_reply(reply: Message) -> Message:
-    if reply.message_type == MessageType.ERROR:
-        raise RuntimeError(f"{reply.error_name}: {reply.body}")
-    return reply
-
-
-async def subscribe_to_response(bus: MessageBus, request: str) -> None:
-    rule = (
-        "type='signal',interface='org.freedesktop.portal.Request',"
-        f"member='Response',path='{request}'"
-    )
-    checked_reply(
-        await bus.call(
-            Message(
-                destination="org.freedesktop.DBus",
-                path="/org/freedesktop/DBus",
-                interface="org.freedesktop.DBus",
-                member="AddMatch",
-                signature="s",
-                body=[rule],
-            )
-        )
-    )
-
-
-async def take_screenshot(bus: MessageBus) -> Path:
-    token = f"transcriptor_{uuid.uuid4().hex}"
-    sender = cast(str, bus.unique_name).lstrip(":").replace(".", "_")
-    request = f"/org/freedesktop/portal/desktop/request/{sender}/{token}"
-    response: asyncio.Future[list[Any]] = asyncio.get_running_loop().create_future()
-
-    def on_message(message: Message) -> None:
-        responded = message.path == request and message.member == "Response"
-        if responded and not response.done():
-            response.set_result(message.body)
-
-    await subscribe_to_response(bus, request)
-    bus.add_message_handler(on_message)
-    try:
-        checked_reply(
-            await bus.call(
-                Message(
-                    destination="org.freedesktop.portal.Desktop",
-                    path="/org/freedesktop/portal/desktop",
-                    interface="org.freedesktop.portal.Screenshot",
-                    member="Screenshot",
-                    signature="sa{sv}",
-                    body=[
-                        "",
-                        {
-                            "interactive": Variant("b", False),
-                            "handle_token": Variant("s", token),
-                        },
-                    ],
-                )
-            )
-        )
-        code, results = await response
-    finally:
-        bus.remove_message_handler(on_message)
-    if code != 0:
-        raise RuntimeError(f"Screenshot was refused (response {code})")
-    uri = results["uri"].value
-    return Path(urllib.parse.unquote(urllib.parse.urlparse(uri).path))
-
-
-def save_screenshot(screenshot: Path, path: Path) -> None:
-    partial = path.with_name(f".{path.stem}.partial{path.suffix}")
-    shutil.move(screenshot, partial)
-    partial.replace(path)
-
-
-async def record_screenshots(
-    path: Path,
-    exit: threading.Event,
-    interval: float,
-) -> None:
-    bus = await MessageBus().connect()
-    try:
-        while not exit.is_set():
-            try:
-                save_screenshot(await take_screenshot(bus), path)
-            except (OSError, RuntimeError) as e:
-                print(f"Screen capture error: {e}")
-            await asyncio.to_thread(exit.wait, interval)
-    finally:
-        bus.disconnect()
-
-
-def screen_worker(
-    path: Path,
-    exit: threading.Event,
-    interval: float,
-) -> None:
-    asyncio.run(record_screenshots(path, exit, interval))
-
-
 app = typer.Typer(no_args_is_help=True)
 
 LanguageOption = Annotated[
@@ -615,8 +508,7 @@ def live(
         Source,
         typer.Option(
             "--source",
-            help="What to record: microphone, speaker (loopback), audio (both), "
-            "screen or all.",
+            help="What to record: microphone, speaker (loopback) or audio (both).",
         ),
     ] = Source.AUDIO,
     language: LanguageOption = Language.ENGLISH,
@@ -659,68 +551,42 @@ def live(
             "prefixed [local] or [remote] when both are recorded. Truncated on start.",
         ),
     ] = Path("transcript.txt"),
-    screenshot_path: Annotated[
-        Path,
-        typer.Option(
-            "--screenshot",
-            help="File the latest screenshot is written to, overwritten on every "
-            "capture.",
-        ),
-    ] = Path("screenshot.png"),
-    screenshot_interval: Annotated[
-        float,
-        typer.Option(
-            "--screenshot-interval",
-            help="Seconds between screenshots.",
-        ),
-    ] = 2.0,
 ) -> None:
-    """Transcribe live audio and capture screenshots at an interval."""
+    """Transcribe live audio."""
     sources = pulse_sources()
     exit = threading.Event()
     audio: queue.Queue[AudioChunk | None] = queue.Queue()
     threads: list[threading.Thread] = []
 
     capture_devices: list[tuple[str, str]] = []
-    if source in [Source.MICROPHONE, Source.AUDIO, Source.ALL]:
+    if source in [Source.MICROPHONE, Source.AUDIO]:
         capture_devices.append(
             ("local", default_microphone_device(sources, microphone_device))
         )
-    if source in [Source.SPEAKER, Source.AUDIO, Source.ALL]:
+    if source in [Source.SPEAKER, Source.AUDIO]:
         capture_devices.append(
             ("remote", default_speaker_device(sources, speaker_device))
         )
 
-    if capture_devices:
-        transcribe = load_transcriber(language)
-        threads.append(
-            threading.Thread(
-                target=transcribe_worker,
-                args=(
-                    transcribe,
-                    len(capture_devices) > 1,
-                    audio,
-                    TranscriptFile(transcript_path),
-                ),
-                daemon=True,
-            )
+    transcribe = load_transcriber(language)
+    threads.append(
+        threading.Thread(
+            target=transcribe_worker,
+            args=(
+                transcribe,
+                len(capture_devices) > 1,
+                audio,
+                TranscriptFile(transcript_path),
+            ),
+            daemon=True,
         )
-        for origin, capture_device in capture_devices:
-            vad = VadAccumulator(
-                min_silence_ms=min_silence_ms, max_speech_ms=max_speech_ms
-            )
-            threads.append(
-                threading.Thread(
-                    target=capture_worker,
-                    args=(capture_device, origin, audio, exit, vad),
-                    daemon=True,
-                )
-            )
-    if source in [Source.SCREEN, Source.ALL]:
+    )
+    for origin, capture_device in capture_devices:
+        vad = VadAccumulator(min_silence_ms=min_silence_ms, max_speech_ms=max_speech_ms)
         threads.append(
             threading.Thread(
-                target=screen_worker,
-                args=(screenshot_path, exit, screenshot_interval),
+                target=capture_worker,
+                args=(capture_device, origin, audio, exit, vad),
                 daemon=True,
             )
         )
@@ -977,7 +843,7 @@ class TestSpeechGate:
 
 
 # Frequently used:
-#   uv run transcriptor.py live --source all
+#   uv run transcriptor.py live
 # Pick devices:
 #   uv run transcriptor.py devices
 #   uv run transcriptor.py live --microphone-device N --speaker-device M
