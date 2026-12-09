@@ -5,6 +5,10 @@
     update_cache: true
     pkg:
       - cups
+      - cups-daemon
+      - cups-client
+      - cups-browsed
+      - cups-filters
     state: absent
     purge: true
     autoremove: true
