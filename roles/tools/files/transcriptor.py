@@ -18,10 +18,10 @@ import collections
 import dataclasses
 import enum
 import logging
-import queue
 import subprocess  # nosec B404
 import threading
 import warnings
+from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import Annotated
 
@@ -36,6 +36,7 @@ warnings.filterwarnings("ignore", message="You are sending unauthenticated reque
 warnings.filterwarnings("ignore", message="`torch.jit.load`", category=FutureWarning)
 transformers_logging.set_verbosity_error()
 logging.getLogger("huggingface_hub").setLevel(logging.ERROR)
+logger = logging.getLogger(__name__)
 
 
 SAMPLE_RATE = 16000
@@ -165,11 +166,10 @@ class AudioChunk:
 class TranscriptFile:
     def __init__(self, path: Path) -> None:
         self._path = path
-        self._lock = threading.Lock()
         path.write_text("")
 
     def add(self, text: str) -> None:
-        with self._lock, open(self._path, "a") as handle:
+        with open(self._path, "a") as handle:
             handle.write(text + "\n")
 
 
@@ -391,26 +391,28 @@ def default_speaker_device(sources: list[Device], override: int | None) -> str:
         ) from None
 
 
-def transcribe_worker(
+def write_transcription(
     transcribe: GatedTranscriber,
     multi_source: bool,
-    audio: queue.Queue[AudioChunk | None],
     transcript: TranscriptFile,
+    chunk: AudioChunk,
 ) -> None:
-    while True:
-        chunk = audio.get()
-        if chunk is None:
-            break
+    try:
         text = transcribe(chunk.data)
         if text:
             line = f"[{chunk.origin}] {text}" if multi_source else text
             transcript.add(line)
+    except Exception:
+        logger.exception("Transcription failed")
 
 
 def capture_worker(
     device: str,
     origin: str,
-    audio: queue.Queue[AudioChunk | None],
+    transcription: ThreadPoolExecutor,
+    transcribe: GatedTranscriber,
+    multi_source: bool,
+    transcript: TranscriptFile,
     exit: threading.Event,
     vad: VadAccumulator,
 ) -> None:
@@ -443,10 +445,22 @@ def capture_worker(
                 frame = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
                 segment = vad.feed(frame)
                 if segment is not None:
-                    audio.put(AudioChunk(origin, segment))
+                    transcription.submit(
+                        write_transcription,
+                        transcribe,
+                        multi_source,
+                        transcript,
+                        AudioChunk(origin, segment),
+                    )
             remainder = vad.flush()
             if remainder is not None:
-                audio.put(AudioChunk(origin, remainder))
+                transcription.submit(
+                    write_transcription,
+                    transcribe,
+                    multi_source,
+                    transcript,
+                    AudioChunk(origin, remainder),
+                )
         finally:
             process.terminate()
             process.wait()
@@ -555,8 +569,6 @@ def live(
     """Transcribe live audio."""
     sources = pulse_sources()
     exit = threading.Event()
-    audio: queue.Queue[AudioChunk | None] = queue.Queue()
-    threads: list[threading.Thread] = []
 
     capture_devices: list[tuple[str, str]] = []
     if source in [Source.MICROPHONE, Source.AUDIO]:
@@ -569,41 +581,36 @@ def live(
         )
 
     transcribe = load_transcriber(language)
-    threads.append(
-        threading.Thread(
-            target=transcribe_worker,
-            args=(
+    transcript = TranscriptFile(transcript_path)
+    print("Running... (Ctrl+C to exit)")
+    with (
+        ThreadPoolExecutor(max_workers=1) as transcription,
+        ThreadPoolExecutor(max_workers=len(capture_devices)) as capture,
+    ):
+        captures = [
+            capture.submit(
+                capture_worker,
+                capture_device,
+                origin,
+                transcription,
                 transcribe,
                 len(capture_devices) > 1,
-                audio,
-                TranscriptFile(transcript_path),
-            ),
-            daemon=True,
-        )
-    )
-    for origin, capture_device in capture_devices:
-        vad = VadAccumulator(min_silence_ms=min_silence_ms, max_speech_ms=max_speech_ms)
-        threads.append(
-            threading.Thread(
-                target=capture_worker,
-                args=(capture_device, origin, audio, exit, vad),
-                daemon=True,
+                transcript,
+                exit,
+                VadAccumulator(
+                    min_silence_ms=min_silence_ms, max_speech_ms=max_speech_ms
+                ),
             )
-        )
-    print("Running... (Ctrl+C to exit)")
-    for thread in threads:
-        thread.start()
-
-    try:
-        for thread in threads:
-            thread.join()
-    except KeyboardInterrupt:
-        print("\nStopping...")
-        exit.set()
-        for thread in threads:
-            thread.join(timeout=1)
-    finally:
-        audio.put(None)
+            for origin, capture_device in capture_devices
+        ]
+        try:
+            done, _ = wait(captures, return_when=FIRST_EXCEPTION)
+            for future in done:
+                future.result()
+        except KeyboardInterrupt:
+            print("\nStopping...")
+        finally:
+            exit.set()
 
 
 @app.command()
