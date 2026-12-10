@@ -10,7 +10,7 @@
       - cups-browsed
       - cups-filters
       - hplip
-      - 'printer-driver-*'
+      - "printer-driver-*"
     state: absent
     purge: true
     autoremove: true
