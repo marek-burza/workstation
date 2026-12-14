@@ -7,6 +7,6 @@ pytest==9.2.0
 ruff==0.17.6
 silero-vad==6.3
 torch==2.15.0
-transformers==5.24.1
-ty==0.0.114
+transformers==5.26.0
+ty==1.2.0
 typer==0.29.3
