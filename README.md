@@ -25,6 +25,10 @@ install -m 0700 -d $HOME/.ansible/tmp
 sudo ansible-playbook -i "localhost," --connection=local playbook.yaml
 ```
 
+## Security
+
+- [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill)
+
 ## The `fake-interview-malware-research` Skill
 
 Caution: Put it at user level so it runs from the home directory, never from inside the repository it's checking - that way the repository's `.claude/`, `.mcp.json` and `CLAUDE.md` never get loaded.
