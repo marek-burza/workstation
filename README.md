@@ -33,6 +33,10 @@ sudo ansible-playbook -i "localhost," --connection=local playbook.yaml
 
 Caution: Put it at user level so it runs from the home directory, never from inside the repository it's checking - that way the repository's `.claude/`, `.mcp.json` and `CLAUDE.md` never get loaded.
 
+## Learning
+
+- [Tutorials on demand - devenjarvis/lathe](https://github.com/devenjarvis/lathe)
+
 ## Transcriptor
 
 `roles/tools/files/transcriptor.py` transcribes with [Cohere Transcribe](https://huggingface.co/CohereLabs/cohere-transcribe-03-2026). The model is gated: accept its terms on the Hub and export `HF_TOKEN`.
