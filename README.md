@@ -1,5 +1,7 @@
 # Workstation Provisioning
 
+I like software that is: sovereign, minimalist, secure, air-gapped, and handsfree.
+
 ## Introduction
 
 This is a set of Ansible scripts to automate:
