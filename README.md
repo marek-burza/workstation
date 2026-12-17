@@ -27,7 +27,7 @@ sudo ansible-playbook -i "localhost," --connection=local playbook.yaml
 
 ## Security
 
-- [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill)
+- [`cloudflare/security-audit-skill`](https://github.com/cloudflare/security-audit-skill)
 
 ## The `fake-interview-malware-research` Skill
 
@@ -35,7 +35,8 @@ Caution: Put it at user level so it runs from the home directory, never from ins
 
 ## Learning
 
-- [Tutorials on demand - devenjarvis/lathe](https://github.com/devenjarvis/lathe)
+- [Tutorials on demand - `devenjarvis/lathe`](https://github.com/devenjarvis/lathe)
+- [Socratic tutor - `janestreet/agent_skills` (`socratic-tutor`)](https://github.com/janestreet/agent_skills/blob/master/socratic-tutor/SKILL.md)
 
 ## Transcriptor
 
