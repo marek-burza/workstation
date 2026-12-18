@@ -49,6 +49,9 @@ class Source(str, enum.Enum):
     AUDIO = "audio"
 
 
+# Only Cohere's Latin-script languages, since text without Latin letters is discarded.
+# Cohere has no language detection: audio in another language comes out translated or
+# garbled.
 class Language(str, enum.Enum):
     GERMAN = "de"
     ENGLISH = "en"
@@ -98,6 +101,8 @@ class CohereTranscriber:
         return self._processor.decode(outputs, skip_special_tokens=True)[0].strip()
 
 
+# Decoded text is discarded when Silero never passes SILENT_PEAK, or when its mean stays
+# under SILENT_MEAN and the text is SHORT_TEXT_WORDS or fewer.
 SILERO_SAMPLES = 512
 SILENT_PEAK = 0.2
 SILENT_MEAN = 0.1
@@ -192,7 +197,8 @@ pre-speech padding, so a segment does not begin midway through its first word.
 The remaining weakness is inherent to measuring energy: RMS cannot tell speech from any
 other sound at the same level, so a slammed door in a quiet room still reaches the
 model. SpeechGate catches that after the fact, rather than Silero replacing the RMS
-check here.
+check here: Silero scores quiet or muffled remote voices near zero and would drop whole
+sentences of the other party.
 """
 
 FRAME_MS = 20
@@ -231,6 +237,8 @@ LONG_SILENCE_MS = 2000
 
 # A cap rather than a preference: without it, someone talking continuously produces no
 # transcript until they pause, and the segment would run past the model's 35 s window.
+# Past SOFT_SPEECH_MS the segment ends at the first SHORT_PAUSE_MS pause instead: Cohere
+# drops the unfinished trailing phrase of a segment cut mid-sentence.
 MAX_SPEECH_MS = 30000
 SOFT_SPEECH_MS = 15000
 SHORT_PAUSE_MS = 160
