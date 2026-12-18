@@ -37,5 +37,5 @@ sudo ansible-playbook -i "localhost," --connection=local playbook.yaml
 ## Security
 
 - [`cloudflare/security-audit-skill`](https://github.com/cloudflare/security-audit-skill)
-- Skill `malware-scan` - Caution: Put it at user level so it runs from the home directory, never from inside the repository it's checking - that way the repository's `.claude/`, `.mcp.json` and `CLAUDE.md` never get loaded.
+- [`malware-scanning`](.claude/skills/malware-scanning/) - Caution: Put it at user level so it runs from the home directory, never from inside the repository it's checking - that way the repository's `.claude/`, `.mcp.json` and `CLAUDE.md` never get loaded.
 - TODO: KeePassXC in air-gapped and encrypted VM
