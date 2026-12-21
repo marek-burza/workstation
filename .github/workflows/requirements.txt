@@ -4,9 +4,9 @@ dbus-fast==5.2.0
 mypy==2.4.1
 numpy==2.5.5
 pytest==9.2.0
-ruff==0.17.6
+ruff==0.17.7
 silero-vad==6.3
 torch==2.15.0
-transformers==5.26.0
-ty==1.2.0
+transformers==5.27.1
+ty==1.4.0
 typer==0.29.3
