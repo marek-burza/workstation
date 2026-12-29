@@ -5,10 +5,14 @@
     update_cache: true
     pkg:
       - cups
+      - cups-bsd
+      - cups-common
       - cups-daemon
       - cups-client
       - cups-browsed
       - cups-filters
+      - cups-filters-core-drivers
+      - cups-pk-helper
       - hplip
       - "printer-driver-*"
     state: absent
