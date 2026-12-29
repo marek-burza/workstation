@@ -5,7 +5,7 @@ mypy==2.5.0
 numpy==2.5.5
 pytest==9.2.0
 ruff==0.17.8
-silero-vad==6.3
+silero-vad[onnx-cpu]==6.3
 torch==2.16.0
 transformers==5.27.1
 ty==1.5.0

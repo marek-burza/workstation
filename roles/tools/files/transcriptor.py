@@ -6,7 +6,7 @@
 #     "librosa",
 #     "numpy",
 #     "pytest",
-#     "silero-vad",
+#     "silero-vad[onnx-cpu]",
 #     "torch",
 #     "transformers>=5.4",
 #     "typer",
@@ -33,7 +33,6 @@ from transformers import CohereAsrForConditionalGeneration, CohereAsrProcessor
 from transformers.utils import logging as transformers_logging
 
 warnings.filterwarnings("ignore", message="You are sending unauthenticated requests")
-warnings.filterwarnings("ignore", message="`torch.jit.load`", category=FutureWarning)
 transformers_logging.set_verbosity_error()
 logging.getLogger("huggingface_hub").setLevel(logging.ERROR)
 logger = logging.getLogger(__name__)
@@ -123,7 +122,7 @@ def is_plausible(speech: np.ndarray, text: str) -> bool:
 
 class SpeechGate:
     def __init__(self) -> None:
-        self._model = load_silero_vad()
+        self._model = load_silero_vad(onnx=True)
 
     @torch.inference_mode()
     def speech_probabilities(self, audio: np.ndarray) -> np.ndarray:
