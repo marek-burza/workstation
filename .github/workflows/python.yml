@@ -19,4 +19,4 @@ jobs:
       - name: Lint
         run: /bin/sh .github/workflows/python.linter.sh
       - name: Test
-        run: uv run --no-project pytest roles/tools/files/transcriptor.py -v
+        run: uv run --no-project pytest host/transcriptor.py -v
