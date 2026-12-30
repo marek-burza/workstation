@@ -1,0 +1,38 @@
+---
+name: PDFs
+on: [push]
+permissions:
+  contents: read
+jobs:
+  pipeline:
+    name: Pipeline
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Login
+        uses: docker/login-action@v4.8.0
+        with:
+          username: ${{ github.repository_owner }}
+          password: ${{ github.token }}
+          registry: ghcr.io
+      - name: Build
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: pdfs
+          pull: true
+          push: ${{ github.ref == 'refs/heads/main' }}
+          provenance: false
+          tags: ghcr.io/${{ github.repository_owner }}/pdfs:latest
+      - name: Trash
+        if: github.ref == 'refs/heads/main'
+        uses: actions/delete-package-versions@v5
+        with:
+          min-versions-to-keep: 10
+          package-name: pdfs
+          package-type: container

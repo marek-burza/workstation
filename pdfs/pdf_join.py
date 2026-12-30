@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run --script --quiet
+#!/usr/bin/env python3
 
 import subprocess  # nosec B404
 import sys
