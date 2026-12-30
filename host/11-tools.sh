@@ -9,6 +9,6 @@ echo "deb [signed-by=/etc/apt/keyrings/myna.asc] https://ppa.launchpadcontent.ne
 	>/etc/apt/sources.list.d/myna.list
 
 apt-get -yq update
-apt-get -yq -o Dpkg::Options::=--force-confold install fzf myna-config
+apt-get -yq -o Dpkg::Options::=--force-confold install myna-config
 
 install -m 0755 "$(dirname "$0")/transcriptor.py" /usr/local/bin/
